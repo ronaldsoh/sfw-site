@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills Frameworks explorer</title>
+<meta name="claude:search" content="Interactive explorer for Singapore SkillsFuture Skills Frameworks. Search skills by title, browse job roles and sectors, compare Unique Skills with TSC mappings and track renames. Upload the quarterly XLSX files to refresh the data in the browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Plan: a quiet, paper-white reference tool. One teal accent for actions, blue for TSC, violet for CCS, amber for changes.
+   Layout: sticky header with tabs; each view is a full-width page; details open in a side panel. */
+:root {
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --ink: #15202b;
+  --muted: #5a6676;
+  --line: #dde2e8;
+  --line-strong: #c4ccd5;
+  --accent: #0b6b68;
+  --accent-soft: #dff0ee;
+  --tsc: #1d5aa6;
+  --tsc-soft: #e3ecf8;
+  --ccs: #6b3fa0;
+  --ccs-soft: #eee7f8;
+  --warn: #8a5600;
+  --warn-soft: #fbefd6;
+  --radius: 10px;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); color-scheme: light; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, h5 { line-height: 1.25; text-wrap: balance; margin: 0; }
+h2 { font-size: 24px; font-weight: 600; margin-bottom: 6px; }
+h3 { font-size: 17px; font-weight: 600; margin: 22px 0 8px; }
+h4 { font-size: 15px; font-weight: 600; margin: 14px 0 6px; }
+h5 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+p { margin: 0 0 10px; }
+.lede { color: var(--muted); max-width: 70ch; margin-bottom: 18px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.prose { white-space: pre-line; max-width: 68ch; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+
+/* Header */
+.top { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 12px; padding-bottom: 0; }
+.brand { font-size: 17px; font-weight: 600; }
+.sub { font-size: 13px; color: var(--muted); }
+nav.tabs { display: flex; gap: 2px; overflow-x: auto; width: 100%; }
+nav.tabs a { padding: 10px 12px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+nav.tabs a:hover { color: var(--ink); }
+nav.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+
+main.wrap { padding-top: 24px; padding-bottom: 72px; }
+.status { padding: 14px 16px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); margin-bottom: 16px; }
+.count { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+
+/* Controls */
+input[type="search"], input[type="text"], select {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface);
+}
+label.lbl { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin: 12px 0 5px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.toolbar > * { flex: 1 1 180px; max-width: 320px; }
+.toolbar > label.check { flex: 0 0 auto; max-width: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; font-weight: 500; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.wide { width: 100%; margin-top: 8px; }
+
+/* Layout */
+.split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.card.pad { padding: 18px 20px; margin-bottom: 16px; }
+.card.filters { padding: 16px; position: sticky; top: 120px; }
+.card.filters fieldset { border: 0; padding: 0; margin: 14px 0 0; }
+.card.filters legend { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+.card.filters label.check { display: flex; margin: 6px 0; }
+.list { overflow: hidden; }
+.item { display: block; width: 100%; text-align: left; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; }
+.item:last-child { border-bottom: 0; }
+.item:hover { background: var(--accent-soft); }
+.item .line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.item .meta { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.more { margin: 14px 0 0; text-align: center; }
+.stack { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.stack .item { border-bottom: 1px solid var(--line); }
+.stack .item:last-child { border-bottom: 0; }
+
+/* Chips */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+.chip { display: inline-block; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; line-height: 1.5; background: #eef0f3; color: var(--muted); white-space: nowrap; }
+.chip.tsc { background: var(--tsc-soft); color: var(--tsc); }
+.chip.ccs { background: var(--ccs-soft); color: var(--ccs); }
+.chip.uni { background: var(--accent-soft); color: var(--accent); }
+.chip.change { background: var(--warn-soft); color: var(--warn); }
+.eyebrow { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+
+/* Tables */
+.scroll { overflow-x: auto; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.grid th, table.grid td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.grid th { font-size: 12.5px; font-weight: 600; color: var(--muted); background: #f8f9fb; position: sticky; top: 0; }
+table.grid tbody tr { cursor: pointer; }
+table.grid tbody tr:hover { background: var(--accent-soft); }
+table.grid tbody tr:focus-visible { outline-offset: -2px; }
+
+/* Sector tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.tile { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.tile:hover { border-color: var(--accent); }
+.tile .tt { font-weight: 600; }
+.tile .meta { font-size: 13px; color: var(--muted); }
+
+/* Segmented tabs */
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; background: var(--surface); margin-bottom: 14px; flex-wrap: wrap; }
+.seg button { padding: 9px 14px; border: 0; background: none; cursor: pointer; color: var(--muted); font-weight: 500; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--line); background: #fafbfc; }
+
+/* Detail panel */
+#scrim { position: fixed; inset: 0; background: rgba(15, 25, 35, .36); z-index: 18; }
+#panel { position: fixed; top: 0; right: 0; height: 100%; width: min(720px, 100%); background: var(--surface); z-index: 20;
+  box-shadow: -16px 0 36px rgba(15, 25, 35, .18); transform: translateX(104%); transition: transform .2s ease; display: flex; flex-direction: column; }
+#panel.open { transform: none; }
+#panel-bar { display: flex; justify-content: flex-end; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+#panel-body { overflow-y: auto; padding: 18px 24px 40px; }
+#panel-body h2 { font-size: 22px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 14px 0; }
+.facts div { background: #f7f8fa; border-radius: 8px; padding: 10px 12px; }
+.facts dt { font-size: 12.5px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-weight: 600; }
+ol.levels { padding-left: 20px; margin: 0; }
+ol.levels li { margin-bottom: 8px; }
+.ka { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 10px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.two ul, .cwf ul { padding-left: 18px; margin: 0 0 6px; }
+.two li, .cwf li { margin-bottom: 4px; font-size: 14px; }
+.cwf { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; }
+.note { font-size: 13px; color: var(--muted); }
+
+/* Data page */
+.drop { border: 2px dashed var(--line-strong); border-radius: var(--radius); padding: 26px 18px; text-align: center; background: #fafbfc; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.found { list-style: none; padding: 0; margin: 14px 0; }
+.found li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; font-size: 14px; flex-wrap: wrap; }
+.found .ok { color: var(--accent); font-weight: 500; }
+.found .bad { color: var(--warn); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+#d-msg { min-height: 1.5em; font-size: 14px; color: var(--muted); margin-top: 10px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-weight: 500; }
+
+@media (max-width: 860px) {
+  .split { grid-template-columns: 1fr; }
+  .card.filters { position: static; }
+  .two { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <div>
+      <div class="brand">Skills Frameworks explorer</div>
+      <div class="sub" id="data-note">Loading data…</div>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#search" data-nav="search">Search skills</a>
+      <a href="#roles" data-nav="roles">Job roles</a>
+      <a href="#sectors" data-nav="sectors">Sectors</a>
+      <a href="#languages" data-nav="languages">Skill languages</a>
+      <a href="#data" data-nav="data">Data</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" id="app">
+  <p id="status" class="status" role="status">Loading the skills data…</p>
+
+  <!-- Search -->
+  <section data-view="search" hidden aria-labelledby="h-search">
+    <h2 id="h-search">Search skills</h2>
+    <p class="lede">Type a skill title. Results come from the Skills Framework (TSC and CCS codes) and from the Unique Skills List. Open any result for its levels, knowledge and abilities, and the job roles that use it.</p>
+    <div class="split">
+      <form class="card filters" id="s-filters" role="search">
+        <label class="lbl" for="s-q">Skill title</label>
+        <input id="s-q" type="search" placeholder="e.g. data analytics" autocomplete="off">
+        <label class="lbl" for="s-lang">Skills language</label>
+        <select id="s-lang">
+          <option value="all">Both languages</option>
+          <option value="fw">Skills Framework (TSC/CCS)</option>
+          <option value="uni">Unique Skills List</option>
+        </select>
+        <label class="lbl" for="s-sector">Sector</label>
+        <select id="s-sector"></select>
+        <fieldset>
+          <legend>Narrow by</legend>
+          <label class="check"><input type="checkbox" id="s-desc"> Also match descriptions</label>
+          <label class="check"><input type="checkbox" id="s-em"> SFS emerging skills only</label>
+          <label class="check"><input type="checkbox" id="s-casl"> CASL skills only</label>
+        </fieldset>
+        <button class="btn wide" id="s-reset" type="button">Clear filters</button>
+      </form>
+      <div>
+        <p class="count" id="s-count" aria-live="polite"></p>
+        <div class="card list" id="s-results"></div>
+        <div class="more" id="s-more"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Job roles -->
+  <section data-view="roles" hidden aria-labelledby="h-roles">
+    <h2 id="h-roles">Job roles</h2>
+    <p class="lede">Browse job roles by sector and track. Open a role for its performance expectation, critical work functions, key tasks and the skills it needs at each proficiency level.</p>
+    <div class="toolbar">
+      <select id="r-sector" aria-label="Sector"></select>
+      <select id="r-track" aria-label="Track"></select>
+      <input id="r-q" type="search" placeholder="Filter job roles" aria-label="Filter job roles" autocomplete="off">
+    </div>
+    <p class="count" id="r-count" aria-live="polite"></p>
+    <div class="card list" id="r-list"></div>
+    <div class="more" id="r-more"></div>
+  </section>
+
+  <!-- Sectors -->
+  <section data-view="sectors" hidden aria-labelledby="h-sectors">
+    <h2 id="h-sectors">Sectors</h2>
+    <p class="lede">Each sector has its own job roles and Skills Framework codes. Select a sector to see its job roles.</p>
+    <div class="tiles" id="sec-grid"></div>
+  </section>
+
+  <!-- Skill languages -->
+  <section data-view="languages" hidden aria-labelledby="h-lang">
+    <h2 id="h-lang">Skill languages</h2>
+    <p class="lede">The same skills, read three ways. The Skills Framework uses sector codes with proficiency levels. The Unique Skills List is the common vocabulary used for SkillsFuture course tagging. The version tracker shows where the mapping between them changed.</p>
+    <div class="seg" role="tablist" aria-label="Skill language">
+      <button type="button" role="tab" data-lang="fw" aria-selected="true">Skills Framework</button>
+      <button type="button" role="tab" data-lang="uni" aria-selected="false">Unique Skills</button>
+      <button type="button" role="tab" data-lang="track" aria-selected="false">Version tracker</button>
+    </div>
+    <div class="toolbar" id="l-tools"></div>
+    <p class="count" id="l-count" aria-live="polite"></p>
+    <div class="card list scroll" id="l-body"></div>
+    <div class="more" id="l-more"></div>
+  </section>
+
+  <!-- Data -->
+  <section data-view="data" hidden aria-labelledby="h-data">
+    <h2 id="h-data">Data and quarterly updates</h2>
+    <p class="lede">Upload the three SkillsFuture files released each quarter. They are read inside this browser and kept here for your next visit. Nothing is sent to a server.</p>
+    <div class="card pad" id="d-current"></div>
+    <div class="card pad">
+      <h3 style="margin-top:0">Upload new files</h3>
+      <div class="drop" id="d-drop">
+        <p>Drop the three .xlsx files here, or</p>
+        <button class="btn" type="button" id="d-pick">Choose files</button>
+        <input id="d-file" type="file" accept=".xlsx" multiple hidden>
+      </div>
+      <ul class="found" id="d-found"></ul>
+      <div class="row">
+        <button class="btn primary" id="d-apply" type="button" disabled>Use these files</button>
+        <button class="btn" id="d-reset" type="button">Reset to the shipped data</button>
+      </div>
+      <p id="d-msg" role="status"></p>
+    </div>
+    <div class="card pad">
+      <h3 style="margin-top:0">What each file feeds</h3>
+      <p><strong>Unique Skills List.</strong> Skill titles and descriptions, with the Emerging (SFS) and CASL flags.</p>
+      <p><strong>TSC to Unique Skills Mapping.</strong> Each Skills Framework code and level, linked to its Unique Skill, with the previous and updated title and flags. This feeds the version tracker.</p>
+      <p><strong>Skills Framework dataset.</strong> Job roles, critical work functions, key tasks, TSC/CCS codes, retired codes, and knowledge and abilities for each level. Any of the three files can be uploaded alone, and only the matching data is replaced.</p>
+    </div>
+  </section>
+</main>
+
+<div id="scrim" hidden></div>
+<aside id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" aria-hidden="true">
+  <div id="panel-bar"><button class="btn" id="panel-close" type="button">Close</button></div>
+  <div id="panel-body"></div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Data sources ---------- */
+const SHIPPED = {
+  uniq: 'data/unique-skills.json',
+  map: 'data/tsc-mapping.json',
+  core: 'data/framework-core.json',
+  cwf: 'data/framework-cwf.json',
+  ka: 'data/framework-ka.json'
+};
+const PARTS_OF = { uniq: ['uniq'], map: ['map'], fw: ['core', 'cwf', 'ka'] };
+const FW_SHEETS = ['Job Role_Description', 'Job Role_CWF_KT', 'Job Role_TSC_CCS', 'TSC_CCS_Key', 'TSC_CCS_Key_Retired', 'TSC_CCS_K&A'];
+const PAGE = 60;
+
+/* ---------- State ---------- */
+const D = { uniq: [], map: [], core: null, cwf: null, ka: null };
+let X = {};                 // derived indexes, rebuilt after each load
+const LAZY = { cwf: null, ka: null };
+const MEM = {};             // uploads kept for this visit, even if the browser cannot store them
+let META = null;            // what was uploaded and when, if anything
+let PENDING = {}, PENDING_FILES = {};
+const LIMIT = { search: PAGE, roles: PAGE, lang: PAGE };
+let lang = 'fw';
+let token = 0;
+const VIEWS = ['search', 'roles', 'sectors', 'languages', 'data'];
+
+/* ---------- Helpers ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = v => Number(v || 0).toLocaleString('en-SG');
+const str = v => (v === null || v === undefined) ? '' : String(v).trim();
+const flag = v => str(v).toLowerCase() === 'true';
+const low = s => s.toLowerCase();
+const byText = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
+const fmtDate = iso => iso ? new Date(iso).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const setStatus = msg => { const el = $('#status'); el.textContent = msg; el.hidden = !msg; };
+const setMsg = msg => { $('#d-msg').textContent = msg; };
+const typeChip = ty => {
+  const t = low(str(ty));
+  if (t === 'tsc') return '<span class="chip tsc">TSC</span>';
+  if (t === 'ccs') return '<span class="chip ccs">CCS</span>';
+  return `<span class="chip">${esc(ty || 'No type')}</span>`;
+};
+const sectorOptions = (all) => `<option value="">${all}</option>` + X.sectors.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+const table = (head, rows) => `<table class="grid"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+const moreBtn = (key, shown, total) => shown < total ? `<button class="btn" type="button" data-more="${key}">Show ${n(Math.min(PAGE, total - shown))} more (${n(total - shown)} left)</button>` : '';
+
+/* ---------- Local storage (IndexedDB), with a fallback to memory ---------- */
+let dbPromise = null;
+const openDb = () => dbPromise ||= new Promise((res, rej) => {
+  const rq = indexedDB.open('skills-frameworks-explorer', 1);
+  rq.onupgradeneeded = () => rq.result.createObjectStore('parts');
+  rq.onsuccess = () => res(rq.result);
+  rq.onerror = () => rej(rq.error);
+});
+async function dbGet(key) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const rq = db.transaction('parts').objectStore('parts').get(key);
+    rq.onsuccess = () => res(rq.result ?? null);
+    rq.onerror = () => rej(rq.error);
+  });
+}
+async function dbWrite(entries) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('parts', 'readwrite');
+    const st = tx.objectStore('parts');
+    for (const [k, v] of Object.entries(entries)) { if (v === null) st.delete(k); else st.put(v, k); }
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error);
+  });
+}
+const savedKeys = () => META ? Object.entries(PARTS_OF).filter(([g]) => META.files[g]).flatMap(([, ks]) => ks) : [];
+
+/* ---------- Loading ---------- */
+function normaliseMap(p) {
+  const S = p.s;
+  return p.r.map(r => ({
+    code: S[r[0]], t: S[r[1]], d: S[r[2]], pl: S[r[3]], pld: S[r[4]],
+    prev: { t: S[r[5]], d: S[r[6]], sfs: !!r[7], casl: !!r[8], ty: S[r[9]] },
+    upd: { t: S[r[10]], d: S[r[11]], sfs: !!r[12], casl: !!r[13], ty: S[r[14]], sector: S[r[15]] }
+  }));
+}
+async function loadPart(key, transform) {
+  if (MEM[key]) return MEM[key];
+  if (savedKeys().includes(key)) {
+    const saved = await dbGet(key).catch(() => null);
+    if (saved) return saved;
+  }
+  const r = await fetch(SHIPPED[key]);
+  if (!r.ok) throw new Error(`${SHIPPED[key]} returned ${r.status}`);
+  const raw = await r.json();
+  return transform ? transform(raw) : raw;
+}
+function ensureLazy(key) {
+  if (!LAZY[key]) {
+    LAZY[key] = loadPart(key).then(data => {
+      D[key] = data;
+      if (key === 'cwf') indexCwf();
+      return data;
+    }).catch(e => { LAZY[key] = null; throw e; });
+  }
+  return LAZY[key];
+}
+async function loadMeta() {
+  try { META = await dbGet('meta'); } catch (e) { META = null; }
+  if (META && !META.files) META = null;
+}
+
+async function init() {
+  setStatus('Loading the skills data…');
+  try {
+    await loadMeta();
+    const [uniq, map, core] = await Promise.all([loadPart('uniq'), loadPart('map', normaliseMap), loadPart('core')]);
+    D.uniq = uniq; D.map = map; D.core = core;
+    LAZY.cwf = LAZY.ka = null; D.cwf = null; D.ka = null;
+    buildIndex();
+    populateSelects();
+    setStatus('');
+    renderDataNote();
+    route();
+  } catch (e) {
+    setStatus(`The skills data could not be loaded (${e.message}). Keep the data folder beside this page and reload.`);
+  }
+}
+
+/* ---------- Indexes ---------- */
+function buildIndex() {
+  const { roles, roleTsc, tscKey, retired } = D.core;
+  X = {
+    tsc: [], uni: [], uniByTitle: {}, roleTscByCode: {}, roleTscByRole: {}, mapByCode: {}, mapByUpd: {},
+    flags: {}, uniSectors: {}, uniCodeCount: {}, roleCount: {}, sectors: [], sectorStats: {}, tracksBySector: {},
+    allTracks: [], changes: [], changeCounts: { title: 0, emerging: 0, CASL: 0, type: 0 }, latestDate: '', cwfByRole: null
+  };
+  X.tsc = Object.entries(tscKey).map(([code, v]) => ({ code, ...v, _t: low(v.t), _d: low(v.d) })).sort((a, b) => byText(a.t, b.t));
+  X.uni = D.uniq.map(u => ({ ...u, _t: low(u.t), _d: low(u.d) }));
+  D.uniq.forEach(u => { if (!X.uniByTitle[u.t]) X.uniByTitle[u.t] = u; });
+  roleTsc.forEach(([ri, code, pl]) => {
+    (X.roleTscByCode[code] ||= []).push([ri, pl]);
+    (X.roleTscByRole[ri] ||= []).push([code, pl]);
+  });
+  D.map.forEach(m => {
+    (X.mapByCode[m.code] ||= []).push(m);
+    (X.mapByUpd[m.upd.t] ||= []).push(m);
+    const f = (X.flags[m.code] ||= { em: false, casl: false });
+    f.em = f.em || m.upd.sfs; f.casl = f.casl || m.upd.casl;
+    (X.uniSectors[m.upd.t] ||= new Set()).add(m.upd.sector);
+    // Changes between the previous and updated release.
+    const c = [];
+    if (m.prev.t && m.prev.t !== m.upd.t) c.push('title');
+    if (m.prev.t && m.prev.sfs !== m.upd.sfs) c.push('emerging');
+    if (m.prev.t && m.prev.casl !== m.upd.casl) c.push('CASL');
+    if (m.prev.t && m.prev.ty !== m.upd.ty) c.push('type');
+    if (c.length) {
+      X.changes.push({ m, c });
+      c.forEach(k => X.changeCounts[k]++);
+    }
+  });
+  for (const code of Object.keys(X.mapByCode)) X.uniCodeCount[code] = new Set(X.mapByCode[code].map(m => m.upd.t)).size;
+  for (const code of Object.keys(X.roleTscByCode)) X.roleCount[code] = new Set(X.roleTscByCode[code].map(x => x[0])).size;
+
+  const sectorSet = new Set([...roles.map(r => r.sector), ...X.tsc.map(t => t.sector)]);
+  X.sectors = [...sectorSet].filter(Boolean).sort(byText);
+  X.sectorStats = Object.fromEntries(X.sectors.map(s => [s, { roles: 0, tracks: new Set(), codes: 0 }]));
+  X.tracksBySector = Object.fromEntries(X.sectors.map(s => [s, new Set()]));
+  const allTracks = new Set();
+  roles.forEach(r => {
+    const st = X.sectorStats[r.sector];
+    if (st) { st.roles++; st.tracks.add(r.track); X.tracksBySector[r.sector].add(r.track); }
+    allTracks.add(r.track);
+  });
+  X.tsc.forEach(t => { if (X.sectorStats[t.sector]) X.sectorStats[t.sector].codes++; });
+  X.tracksBySector = Object.fromEntries(Object.entries(X.tracksBySector).map(([s, set]) => [s, [...set].sort(byText)]));
+  X.allTracks = [...allTracks].sort(byText);
+  X.latestDate = X.tsc.reduce((max, t) => (t.date && t.date > max ? t.date : max), '');
+}
+
+function indexCwf() {
+  X.cwfByRole = {};
+  for (const [ri, cwf, kt] of D.cwf) {
+    const m = (X.cwfByRole[ri] ||= new Map());
+    if (!m.has(cwf)) m.set(cwf, []);
+    m.get(cwf).push(kt);
+  }
+}
+
+function populateSelects() {
+  $('#s-sector').innerHTML = sectorOptions('All sectors');
+  $('#r-sector').innerHTML = sectorOptions('All sectors');
+  fillTracks();
+}
+function fillTracks() {
+  const s = $('#r-sector').value;
+  const tracks = s ? X.tracksBySector[s] || [] : X.allTracks;
+  $('#r-track').innerHTML = '<option value="">All tracks</option>' + tracks.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+}
+
+/* ---------- Routing and views ---------- */
+function route() {
+  const v = location.hash.replace('#', '') || 'search';
+  show(VIEWS.includes(v) ? v : 'search');
+}
+function show(view) {
+  $$('[data-view]').forEach(s => { s.hidden = s.dataset.view !== view; });
+  $$('nav.tabs a').forEach(a => { if (a.dataset.nav === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (!D.core) return;
+  ({ search: renderSearch, roles: renderRoles, sectors: renderSectors, languages: () => { renderLangTools(); renderLangBody(); }, data: renderData })[view]();
+}
+function rerender(key) {
+  if (key === 'search') renderSearch();
+  if (key === 'roles') renderRoles();
+  if (key === 'lang') renderLangBody();
+}
+
+/* Search */
+function score(hay, desc, tokens, q, useDesc) {
+  if (!tokens.length) return 1;
+  if (hay === q) return 5;
+  if (hay.startsWith(q)) return 4;
+  if (tokens.every(k => hay.includes(k))) return 3;
+  if (useDesc && tokens.every(k => hay.includes(k) || desc.includes(k))) return 2;
+  return -1;
+}
+function renderSearch() {
+  const q = low($('#s-q').value.trim());
+  const tokens = q ? q.split(/\s+/) : [];
+  const lg = $('#s-lang').value, sector = $('#s-sector').value, useDesc = $('#s-desc').checked, em = $('#s-em').checked, casl = $('#s-casl').checked;
+  const hits = [];
+  if (lg !== 'uni') {
+    for (const t of X.tsc) {
+      if (sector && t.sector !== sector) continue;
+      const f = X.flags[t.code] || { em: false, casl: false };
+      if (em && !f.em) continue;
+      if (casl && !f.casl) continue;
+      const s = score(t._t, t._d, tokens, q, useDesc);
+      if (s >= 0) hits.push({ kind: 'fw', key: t.code, t: t.t, s });
+    }
+  }
+  if (lg !== 'fw') {
+    for (const u of X.uni) {
+      if (em && !u.em) continue;
+      if (casl && !u.casl) continue;
+      if (sector && !(X.uniSectors[u.t] || new Set()).has(sector)) continue;
+      const s = score(u._t, u._d, tokens, q, useDesc);
+      if (s >= 0) hits.push({ kind: 'uni', key: u.t, t: u.t, s });
+    }
+  }
+  hits.sort((a, b) => b.s - a.s || byText(a.t, b.t));
+  $('#s-count').textContent = `${n(hits.length)} ${hits.length === 1 ? 'result' : 'results'}${q ? ` for “${$('#s-q').value.trim()}”` : ''}`;
+  const shown = hits.slice(0, LIMIT.search);
+  $('#s-results').innerHTML = shown.length ? shown.map(h => {
+    if (h.kind === 'fw') {
+      const t = D.core.tscKey[h.key];
+      return `<button class="item" type="button" data-kind="fw" data-key="${esc(h.key)}">
+        <span class="line">${typeChip(t.ty)}<strong>${esc(t.t)}</strong></span>
+        <span class="meta"><span class="mono">${esc(h.key)}</span> · ${esc(t.sector)} · ${n(X.roleCount[h.key] || 0)} job roles</span></button>`;
+    }
+    const f = X.uniByTitle[h.key];
+    const flags = [f.em ? '<span class="chip flag">SFS emerging</span>' : '', f.casl ? '<span class="chip flag">CASL</span>' : ''].join('');
+    return `<button class="item" type="button" data-kind="uni" data-key="${esc(h.key)}">
+      <span class="line"><span class="chip uni">Unique skill</span><strong>${esc(f.t)}</strong> ${flags}</span>
+      <span class="meta">${n(X.uniCodeCount[h.key] || 0)} Skills Framework codes map to this skill</span></button>`;
+  }).join('') : '<p class="item muted">No skills match these filters. Try fewer words or clear the filters.</p>';
+  $('#s-more').innerHTML = moreBtn('search', shown.length, hits.length);
+}
+
+/* Job roles */
+function renderRoles() {
+  const sector = $('#r-sector').value, track = $('#r-track').value, q = low($('#r-q').value.trim());
+  const list = [];
+  D.core.roles.forEach((r, i) => {
+    if (sector && r.sector !== sector) return;
+    if (track && r.track !== track) return;
+    if (q && !low(r.role + ' ' + r.track).includes(q)) return;
+    list.push(i);
+  });
+  $('#r-count').textContent = `${n(list.length)} job ${list.length === 1 ? 'role' : 'roles'}`;
+  const shown = list.slice(0, LIMIT.roles);
+  $('#r-list').innerHTML = shown.length ? shown.map(i => {
+    const r = D.core.roles[i];
+    const skills = (X.roleTscByRole[i] || []).length;
+    return `<button class="item" type="button" data-kind="role" data-key="${i}">
+      <span class="line"><strong>${esc(r.role)}</strong></span>
+      <span class="meta">${esc(r.sector)} · ${esc(r.track)} · ${n(skills)} skill ${skills === 1 ? 'entry' : 'entries'}</span></button>`;
+  }).join('') : '<p class="item muted">No job roles match. Choose another sector or track.</p>';
+  $('#r-more').innerHTML = moreBtn('roles', shown.length, list.length);
+}
+function goSector(s) {
+  $('#r-sector').value = s;
+  fillTracks();
+  LIMIT.roles = PAGE;
+  if (location.hash !== '#roles') location.hash = 'roles';
+  show('roles');
+}
+
+/* Sectors */
+function renderSectors() {
+  $('#sec-grid').innerHTML = X.sectors.map(s => {
+    const st = X.sectorStats[s];
+    return `<button class="tile" type="button" data-kind="sector" data-key="${esc(s)}">
+      <span class="tt">${esc(s)}</span>
+      <span class="meta">${n(st.roles)} job roles · ${n(st.tracks.size)} tracks</span>
+      <span class="meta">${n(st.codes)} Skills Framework codes</span></button>`;
+  }).join('');
+}
+
+/* Skill languages */
+function renderLangTools() {
+  const tools = $('#l-tools');
+  const search = '<input id="l-q" type="search" placeholder="Filter by title or code" aria-label="Filter" autocomplete="off">';
+  if (lang === 'fw') {
+    tools.innerHTML = `${search}
+      <select id="l-sector" aria-label="Sector">${sectorOptions('All sectors')}</select>
+      <select id="l-type" aria-label="Type"><option value="">TSC and CCS</option><option value="tsc">TSC only</option><option value="ccs">CCS only</option></select>`;
+  } else if (lang === 'uni') {
+    tools.innerHTML = `${search}
+      <select id="l-type" aria-label="Type"><option value="">All types</option><option value="tsc">TSC</option><option value="ccs">CCS</option><option value="No mapping">No mapping</option></select>
+      <label class="check"><input type="checkbox" id="l-em"> SFS emerging</label>
+      <label class="check"><input type="checkbox" id="l-casl"> CASL</label>`;
+  } else {
+    tools.innerHTML = `${search}
+      <select id="l-change" aria-label="Change type"><option value="">Any change</option><option value="title">Renamed</option><option value="emerging">Emerging flag changed</option><option value="CASL">CASL flag changed</option><option value="type">Type changed</option></select>`;
+  }
+}
+function renderLangBody() {
+  const raw = ($('#l-q')?.value || '').trim();
+  const qs = raw ? low(raw).split(/\s+/) : [];
+  const body = $('#l-body'), count = $('#l-count'), more = $('#l-more');
+  if (lang === 'fw') {
+    const sector = $('#l-sector').value, type = $('#l-type').value;
+    const rows = X.tsc.filter(t => (!sector || t.sector === sector) && (!type || low(t.ty) === type) &&
+      (!qs.length || qs.every(k => t._t.includes(k) || low(t.code).includes(k))));
+    count.textContent = `${n(rows.length)} Skills Framework ${rows.length === 1 ? 'code' : 'codes'}`;
+    const shown = rows.slice(0, LIMIT.lang);
+    body.innerHTML = shown.length ? table(['Code', 'Skill', 'Type', 'Sector', 'Job roles'], shown.map(t =>
+      `<tr data-kind="fw" data-key="${esc(t.code)}" tabindex="0"><td class="mono">${esc(t.code)}</td><td>${esc(t.t)}</td><td>${typeChip(t.ty)}</td><td>${esc(t.sector)}</td><td>${n(X.roleCount[t.code] || 0)}</td></tr>`)) : '<p class="item muted">No codes match.</p>';
+    more.innerHTML = moreBtn('lang', shown.length, rows.length);
+  } else if (lang === 'uni') {
+    const type = $('#l-type').value, em = $('#l-em')?.checked, casl = $('#l-casl')?.checked;
+    const rows = X.uni.filter(u => (!type || low(u.ty) === low(type)) && (!em || u.em) && (!casl || u.casl) &&
+      (!qs.length || qs.every(k => u._t.includes(k))));
+    count.textContent = `${n(rows.length)} unique ${rows.length === 1 ? 'skill' : 'skills'}`;
+    const shown = rows.slice(0, LIMIT.lang);
+    body.innerHTML = shown.length ? table(['Unique skill', 'Type', 'SFS emerging', 'CASL', 'Skills Framework codes'], shown.map(u =>
+      `<tr data-kind="uni" data-key="${esc(u.t)}" tabindex="0"><td>${esc(u.t)}</td><td>${typeChip(u.ty)}</td><td>${u.em ? 'Yes' : '–'}</td><td>${u.casl ? 'Yes' : '–'}</td><td>${n(X.uniCodeCount[u.t] || 0)}</td></tr>`)) : '<p class="item muted">No unique skills match.</p>';
+    more.innerHTML = moreBtn('lang', shown.length, rows.length);
+  } else {
+    const change = $('#l-change').value;
+    const rows = X.changes.filter(({ m, c }) => (!change || c.includes(change)) &&
+      (!qs.length || qs.every(k => low(m.code + ' ' + m.t + ' ' + m.prev.t + ' ' + m.upd.t).includes(k))));
+    const cc = X.changeCounts;
+    const stats = `<div class="stats"><span class="chip change">Renamed: ${n(cc.title)}</span><span class="chip change">Emerging flag: ${n(cc.emerging)}</span><span class="chip change">CASL flag: ${n(cc.CASL)}</span><span class="chip change">Type: ${n(cc.type)}</span></div>`;
+    count.textContent = `${n(rows.length)} mapping ${rows.length === 1 ? 'row' : 'rows'} changed between the previous and current release`;
+    const shown = rows.slice(0, LIMIT.lang);
+    body.innerHTML = stats + (shown.length ? table(['Skill code', 'Previous unique skill', 'Current unique skill', 'What changed'], shown.map(({ m, c }) =>
+      `<tr data-kind="fw" data-key="${esc(m.code)}" tabindex="0"><td class="mono">${esc(m.code)}</td><td>${esc(m.prev.t || '–')}${m.prev.ty ? ` <span class="muted">(${esc(m.prev.ty)})</span>` : ''}</td><td>${esc(m.upd.t || '–')}${m.upd.ty ? ` <span class="muted">(${esc(m.upd.ty)})</span>` : ''}</td><td>${c.map(k => `<span class="chip change">${esc(k)}</span>`).join(' ')}</td></tr>`)) : '<p class="item muted">No changes match.</p>');
+    more.innerHTML = moreBtn('lang', shown.length, rows.length);
+  }
+}
+
+/* Data */
+function renderData() {
+  const cur = $('#d-current');
+  const counts = D.core ? [
+    ['Unique skills', D.uniq.length], ['Mapping rows', D.map.length], ['Skills Framework codes', Object.keys(D.core.tscKey).length],
+    ['Job roles', D.core.roles.length], ['Role and skill links', D.core.roleTsc.length], ['Retired codes', D.core.retired.length],
+  ] : [];
+  const source = META
+    ? `<p>Uploaded in this browser on ${esc(fmtDate(META.savedAt))}.</p><ul class="note">${Object.entries(META.files).map(([g, names]) => `<li>${esc(g === 'uniq' ? 'Unique Skills List' : g === 'map' ? 'TSC to Unique Skills Mapping' : 'Skills Framework dataset')}: ${esc(names.join(', '))}</li>`).join('')}</ul>`
+    : '<p>Using the release data shipped with this page.</p>';
+  cur.innerHTML = `<h3 style="margin-top:0">Data in use</h3>${source}
+    <dl class="facts">${counts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${n(v)}</dd></div>`).join('')}
+    <div><dt>Latest Skills Framework update</dt><dd>${esc(X.latestDate || '–')}</dd></div></dl>`;
+}
+function renderDataNote() {
+  $('#data-note').textContent = META ? `Uploaded data in use, saved ${fmtDate(META.savedAt)}` : 'Release data as shipped · upload quarterly files under Data';
+}
+
+/* ---------- Detail panel ---------- */
+const notFound = () => '<p class="muted">This item is not in the current data.</p>';
+const ul = arr => arr.length ? `<ul>${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="note">None listed</p>';
+const itemBtn = (kind, key, inner) => `<button class="item" type="button" data-kind="${kind}" data-key="${esc(key)}">${inner}</button>`;
+
+function detailTsc(code) {
+  const t = D.core.tscKey[code];
+  if (!t) return notFound();
+  const maps = X.mapByCode[code] || [];
+  const levels = {};
+  maps.forEach(m => { if (levels[m.pl] === undefined) levels[m.pl] = m.pld; });
+  const plKeys = Object.keys(levels).sort((a, b) => Number(a) - Number(b));
+  const retired = D.core.retired.find(r => r.code === code);
+  const roles = X.roleTscByCode[code] || [];
+  const unis = new Map();
+  maps.forEach(m => { if (!unis.has(m.upd.t)) unis.set(m.upd.t, m); });
+  return `
+    <p class="eyebrow">${esc(code)}</p>
+    <h2 id="panel-title">${esc(t.t)}</h2>
+    <div class="chips">${typeChip(t.ty)}<span class="chip">${esc(t.cat)}</span><span class="chip">${esc(t.sector)}</span>${retired ? `<span class="chip change">Retired ${esc(retired.date)}</span>` : ''}</div>
+    ${t.d ? `<p class="prose">${esc(t.d)}</p>` : ''}
+    <dl class="facts">
+      <div><dt>Latest update</dt><dd>${esc(t.date || '–')}</dd></div>
+      <div><dt>Job roles using it</dt><dd>${n(X.roleCount[code] || 0)}</dd></div>
+      <div><dt>Unique skills mapped</dt><dd>${n(unis.size)}</dd></div>
+    </dl>
+    <h3>Proficiency levels</h3>
+    ${plKeys.length ? `<ol class="levels">${plKeys.map(p => `<li><strong>Level ${esc(p)}.</strong> ${esc(levels[p])}</li>`).join('')}</ol>` : '<p class="note">No proficiency levels are published for this code.</p>'}
+    <h3>Knowledge and abilities</h3>
+    <div id="ka-slot" class="muted">Loading…</div>
+    <h3>Unique skills it maps to</h3>
+    ${unis.size ? `<div class="stack">${[...unis.values()].map(m => {
+      const was = m.prev.t && m.prev.t !== m.upd.t ? `<span class="meta">Previously named “${esc(m.prev.t)}”</span>` : '';
+      const flags = [m.upd.sfs ? '<span class="chip flag">SFS emerging</span>' : '', m.upd.casl ? '<span class="chip flag">CASL</span>' : ''].join(' ');
+      return itemBtn('uni', m.upd.t, `<span class="line"><strong>${esc(m.upd.t)}</strong> ${flags}</span>${was}`);
+    }).join('')}</div>` : '<p class="note">No unique skill mapping is published for this code.</p>'}
+    <h3>Job roles that use this skill</h3>
+    ${roles.length ? `<div class="stack">${roles.map(([ri, pl]) => {
+      const r = D.core.roles[ri];
+      return itemBtn('role', ri, `<span class="line"><strong>${esc(r.role)}</strong></span><span class="meta">${esc(r.sector)} · ${esc(r.track)} · Level ${esc(pl)}</span>`);
+    }).join('')}</div>` : '<p class="note">No job role uses this code in the current data.</p>'}`;
+}
+
+function detailUni(title) {
+  const u = X.uniByTitle[title];
+  if (!u) return notFound();
+  const maps = X.mapByUpd[title] || [];
+  const codes = new Map();
+  maps.forEach(m => {
+    const e = codes.get(m.code) || { code: m.code, t: m.t, levels: [] };
+    if (!e.levels.includes(m.pl)) e.levels.push(m.pl);
+    codes.set(m.code, e);
+  });
+  const prev = [...new Set(maps.filter(m => m.prev.t && m.prev.t !== m.upd.t).map(m => m.prev.t))];
+  const sectors = [...(X.uniSectors[title] || [])].filter(Boolean).sort(byText);
+  return `
+    <p class="eyebrow">Unique skill</p>
+    <h2 id="panel-title">${esc(u.t)}</h2>
+    <div class="chips">${typeChip(u.ty)}${u.em ? '<span class="chip flag">SFS emerging</span>' : ''}${u.casl ? '<span class="chip flag">CASL</span>' : ''}</div>
+    ${u.d ? `<p class="prose">${esc(u.d)}</p>` : ''}
+    <dl class="facts">
+      <div><dt>Skills Framework codes</dt><dd>${n(codes.size)}</dd></div>
+      <div><dt>Sectors tagged</dt><dd>${n(sectors.length)}</dd></div>
+    </dl>
+    ${sectors.length ? `<p class="note">${esc(sectors.join(' · '))}</p>` : ''}
+    ${prev.length ? `<h3>Previous titles</h3>${ul(prev)}` : ''}
+    <h3>Skills Framework codes mapped here</h3>
+    ${codes.size ? `<div class="stack">${[...codes.values()].map(e =>
+      itemBtn('fw', e.code, `<span class="line">${typeChip(D.core.tscKey[e.code]?.ty)}<strong>${esc(e.t)}</strong></span><span class="meta"><span class="mono">${esc(e.code)}</span> · Level ${esc(e.levels.sort((a, b) => Number(a) - Number(b)).join(', '))}</span>`)
+    ).join('')}</div>` : '<p class="note">No Skills Framework code maps to this skill.</p>'}`;
+}
+
+function detailRole(ri) {
+  const r = D.core.roles[ri];
+  if (!r) return notFound();
+  const skills = (X.roleTscByRole[ri] || []).slice().sort((a, b) => Number(a[1]) - Number(b[1]) || byText(D.core.tscKey[a[0]]?.t || a[0], D.core.tscKey[b[0]]?.t || b[0]));
+  return `
+    <p class="eyebrow">${esc(r.sector)} · ${esc(r.track)}</p>
+    <h2 id="panel-title">${esc(r.role)}</h2>
+    ${r.desc ? `<p class="prose">${esc(r.desc)}</p>` : ''}
+    ${r.perf ? `<h3>Performance expectation</h3><p class="prose">${esc(r.perf)}</p>` : ''}
+    <h3>Critical work functions and key tasks</h3>
+    <div id="cwf-slot" class="muted">Loading…</div>
+    <h3>Skills and proficiency levels (${n(skills.length)})</h3>
+    ${skills.length ? `<div class="stack">${skills.map(([code, pl]) => {
+      const t = D.core.tscKey[code];
+      return itemBtn('fw', code, `<span class="line">${typeChip(t?.ty)}<strong>${esc(t?.t || code)}</strong></span><span class="meta"><span class="mono">${esc(code)}</span> · Level ${esc(pl)}</span>`);
+    }).join('')}</div>` : '<p class="note">No skills are listed for this role.</p>'}`;
+}
+
+function kaHtml(code) {
+  const levels = D.ka[code];
+  if (!levels) return '<p class="note">No knowledge and ability items are published for this code.</p>';
+  return Object.keys(levels).sort((a, b) => Number(a) - Number(b)).map(pl => {
+    const L = levels[pl];
+    const k = L.items.filter(i => i[1] === 'k').map(i => i[0]);
+    const a = L.items.filter(i => i[1] === 'a').map(i => i[0]);
+    return `<div class="ka"><h4>Level ${esc(pl)}</h4>${L.desc ? `<p class="prose">${esc(L.desc)}</p>` : ''}
+      <div class="two"><div><h5>Knowledge</h5>${ul(k)}</div><div><h5>Abilities</h5>${ul(a)}</div></div></div>`;
+  }).join('');
+}
+function cwfHtml(ri) {
+  const m = X.cwfByRole[ri];
+  if (!m || !m.size) return '<p class="note">No critical work functions are listed for this role.</p>';
+  return [...m.entries()].map(([cwf, tasks]) => `<section class="cwf"><h4>${esc(cwf)}</h4>${ul(tasks)}</section>`).join('');
+}
+
+async function fillSlot(id, key, make, mine) {
+  const slot = $('#' + id);
+  if (!slot) return;
+  try {
+    await ensureLazy(key);
+    if (mine !== token) return;
+    const el = $('#' + id);
+    if (el) el.innerHTML = make();
+  } catch (e) {
+    const el = $('#' + id);
+    if (el) el.innerHTML = `<p class="note">Could not load this part of the data (${esc(e.message)}). Try again.</p>`;
+  }
+}
+
+function openPanel(kind, key) {
+  const mine = ++token;
+  let html;
+  if (kind === 'fw') html = detailTsc(key);
+  else if (kind === 'uni') html = detailUni(key);
+  else if (kind === 'role') html = detailRole(Number(key));
+  else return;
+  const body = $('#panel-body');
+  body.innerHTML = html;
+  body.scrollTop = 0;
+  $('#panel').classList.add('open');
+  $('#panel').setAttribute('aria-hidden', 'false');
+  $('#scrim').hidden = false;
+  $('#panel-close').focus();
+  if (kind === 'fw') fillSlot('ka-slot', 'ka', () => kaHtml(key), mine);
+  if (kind === 'role') fillSlot('cwf-slot', 'cwf', () => cwfHtml(Number(key)), mine);
+}
+function closePanel() {
+  $('#panel').classList.remove('open');
+  $('#panel').setAttribute('aria-hidden', 'true');
+  $('#scrim').hidden = true;
+  token++;
+}
+
+/* ---------- Upload (quarterly refresh) ---------- */
+function sheetRows(wb, name) {
+  return XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: '', raw: false });
+}
+function headersOf(ws) {
+  const out = [];
+  for (let c = 0; c < 60; c++) {
+    const cell = ws[XLSX.utils.encode_cell({ r: 0, c })];
+    if (!cell) break;
+    out.push(str(cell.v));
+  }
+  return out;
+}
+function detectKind(wb) {
+  if (wb.SheetNames.includes('Unique Skills List')) return 'uniq';
+  if (wb.SheetNames.includes('data') && headersOf(wb.Sheets['data']).includes('skills_framework_skill_code')) return 'map';
+  if (wb.SheetNames.includes('Job Role_Description') || wb.SheetNames.includes('TSC_CCS_Key')) return 'fw';
+  return '';
+}
+function parseUniq(wb) {
+  return sheetRows(wb, 'Unique Skills List')
+    .filter(r => str(r.skill_title) !== '')
+    .map(r => ({ t: str(r.skill_title), d: str(r.skill_description), ty: str(r.skill_type), em: flag(r['Emerging Skills']), casl: flag(r['CASL Skills']) }));
+}
+function parseMap(wb) {
+  return sheetRows(wb, 'data').filter(r => str(r.skills_framework_skill_code) !== '').map(r => ({
+    code: str(r.skills_framework_skill_code), t: str(r.skills_framework_skill_title), d: str(r.skills_framework_skill_desc),
+    pl: str(r.skills_framework_skill_pl), pld: str(r.skills_framework_pl_desc),
+    prev: { t: str(r['Unique skill_previous_skill_title']), d: str(r['Unique skill_previous_skill_desc']), sfs: flag(r['Unique skill_previous_SFS_status']), casl: flag(r['Unique skill_previous_CASL_status']), ty: str(r['Unique skill_previous_skill_type']) },
+    upd: { t: str(r['Unique skill_updated_skill_title']), d: str(r['Unique skill_updated_skill_desc']), sfs: flag(r['Unique skill_updated_skill_SFS_status']), casl: flag(r['Unique skill_updated_CASL_status']), ty: str(r['Unique skill_updated_skill_type']), sector: str(r['Unique skill_updated_sector_tagging']) }
+  }));
+}
+function parseFw(wb) {
+  const missing = FW_SHEETS.filter(s => !wb.SheetNames.includes(s));
+  if (missing.length) throw new Error(`the Skills Framework file is missing ${missing.join(', ')}`);
+  const roles = [], index = new Map();
+  const roleId = (sector, track, role) => {
+    const k = [sector, track, role].join('\u0001');
+    let i = index.get(k);
+    if (i === undefined) { i = roles.length; index.set(k, i); roles.push({ sector, track, role, desc: '', perf: '' }); }
+    return i;
+  };
+  for (const r of sheetRows(wb, 'Job Role_Description')) {
+    const i = roleId(str(r.Sector), str(r.Track), str(r['Job Role']));
+    roles[i].desc = str(r['Job Role Description']);
+    roles[i].perf = str(r['Performance Expectation']);
+  }
+  const cwf = sheetRows(wb, 'Job Role_CWF_KT').map(r => [roleId(str(r.Sector), str(r.Track), str(r['Job Role'])), str(r['Critical Work Function']), str(r['Key Tasks'])]);
+  const roleTsc = sheetRows(wb, 'Job Role_TSC_CCS').map(r => [roleId(str(r.Sector), str(r.Track), str(r['Job Role'])), str(r['TSC_CCS Code']), str(r['Proficiency Level'])]);
+  const tscKey = {};
+  for (const r of sheetRows(wb, 'TSC_CCS_Key')) {
+    tscKey[str(r['TSC Code'])] = { sector: str(r.Sector), cat: str(r['TSC_CCS Category']), t: str(r['TSC_CCS Title']), d: str(r['TSC_CCS Description']), ty: str(r['TSC_CCS Type']), date: str(r['Latest Update Date']) };
+  }
+  const retired = sheetRows(wb, 'TSC_CCS_Key_Retired').map(r => ({ code: str(r['TSC Code']), sector: str(r.Sector), cat: str(r['TSC_CCS Category']), t: str(r['TSC_CCS Title']), d: str(r['TSC_CCS Description']), ty: str(r['TSC_CCS Type']), date: str(r['Retired Date']) }));
+  const ka = {};
+  for (const r of sheetRows(wb, 'TSC_CCS_K&A')) {
+    const code = str(r['TSC_CCS Code']), pl = str(r['Proficiency Level']);
+    const node = ((ka[code] ||= {})[pl] ||= { desc: str(r['Proficiency Description']), items: [], seen: new Set() });
+    const item = str(r['Knowledge / Ability Items']);
+    const kind = low(str(r['Knowledge / Ability Classification'])).slice(0, 1);
+    if (item && !node.seen.has(item + '\u0001' + kind)) { node.seen.add(item + '\u0001' + kind); node.items.push([item, kind]); }
+  }
+  for (const code of Object.keys(ka)) for (const pl of Object.keys(ka[code])) delete ka[code][pl].seen;
+  return { core: { roles, roleTsc, tscKey, retired }, cwf, ka };
+}
+
+async function readFiles(files) {
+  PENDING = {}; PENDING_FILES = {};
+  const found = [];
+  if (!window.XLSX) {
+    setMsg('The spreadsheet reader did not load. Check your connection and reload this page.');
+    return;
+  }
+  for (const f of Array.from(files)) {
+    if (!/\.xlsx$/i.test(f.name)) { found.push({ name: f.name, ok: false, what: 'Skipped. Only .xlsx files can be used.' }); continue; }
+    setMsg(`Reading ${f.name}…`);
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const kind = detectKind(wb);
+      if (kind === 'uniq') {
+        PENDING.uniq = parseUniq(wb); PENDING_FILES.uniq = [f.name];
+        found.push({ name: f.name, ok: true, what: `Unique Skills List: ${n(PENDING.uniq.length)} skills` });
+      } else if (kind === 'map') {
+        PENDING.map = parseMap(wb); PENDING_FILES.map = [f.name];
+        found.push({ name: f.name, ok: true, what: `TSC to Unique Skills Mapping: ${n(PENDING.map.length)} rows` });
+      } else if (kind === 'fw') {
+        const fw = parseFw(wb);
+        Object.assign(PENDING, { core: fw.core, cwf: fw.cwf, ka: fw.ka });
+        PENDING_FILES.fw = [f.name];
+        found.push({ name: f.name, ok: true, what: `Skills Framework dataset: ${n(fw.core.roles.length)} job roles, ${n(Object.keys(fw.core.tscKey).length)} codes` });
+      } else {
+        found.push({ name: f.name, ok: false, what: 'Not one of the three expected files' });
+      }
+    } catch (e) {
+      found.push({ name: f.name, ok: false, what: `Could not read: ${e.message}` });
+    }
+  }
+  $('#d-found').innerHTML = found.map(x => `<li><span>${esc(x.name)}</span><span class="${x.ok ? 'ok' : 'bad'}">${esc(x.what)}</span></li>`).join('');
+  const ready = Object.keys(PENDING).length > 0;
+  $('#d-apply').disabled = !ready;
+  setMsg(ready ? 'Check the files above, then choose “Use these files”.' : 'No usable file yet.');
+}
+
+async function applyPending() {
+  const savedAt = new Date().toISOString();
+  const entries = {};
+  for (const key of Object.keys(PENDING)) { MEM[key] = PENDING[key]; entries[key] = PENDING[key]; }
+  const files = { ...(META?.files || {}) };
+  for (const g of Object.keys(PENDING_FILES)) files[g] = PENDING_FILES[g];
+  const nextMeta = { savedAt, files };
+  let stored = true;
+  try {
+    await dbWrite({ ...entries, meta: nextMeta });
+  } catch (e) {
+    stored = false;
+  }
+  META = nextMeta;
+  PENDING = {}; PENDING_FILES = {};
+  $('#d-found').innerHTML = '';
+  $('#d-apply').disabled = true;
+  $('#d-file').value = '';
+  setMsg('Loading the new data…');
+  await init();
+  setMsg(stored
+    ? 'Saved in this browser. The new data is in use.'
+    : 'The new data is in use for this visit only. This browser would not store it, so upload again next time.');
+}
+
+async function resetData() {
+  for (const k of Object.keys(MEM)) delete MEM[k];
+  META = null;
+  try { await dbWrite({ uniq: null, map: null, core: null, cwf: null, ka: null, meta: null }); } catch (e) { /* nothing stored */ }
+  await init();
+  setMsg('Back on the release data shipped with this page.');
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#panel-close') || t.closest('#scrim')) return closePanel();
+  const more = t.closest('[data-more]');
+  if (more) { LIMIT[more.dataset.more] += PAGE; return rerender(more.dataset.more); }
+  const tab = t.closest('[data-lang]');
+  if (tab) {
+    lang = tab.dataset.lang; LIMIT.lang = PAGE;
+    $$('[data-lang]').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
+    renderLangTools(); renderLangBody();
+    return;
+  }
+  const hit = t.closest('[data-kind]');
+  if (hit) {
+    if (hit.dataset.kind === 'sector') return goSector(hit.dataset.key);
+    return openPanel(hit.dataset.kind, hit.dataset.key);
+  }
+  if (t.closest('#s-reset')) {
+    $('#s-q').value = ''; $('#s-lang').value = 'all'; $('#s-sector').value = '';
+    $('#s-desc').checked = $('#s-em').checked = $('#s-casl').checked = false;
+    LIMIT.search = PAGE; renderSearch();
+  }
+  if (t.closest('#d-pick')) $('#d-file').click();
+  if (t.closest('#d-apply') && !t.closest('#d-apply').disabled) applyPending();
+  if (t.closest('#d-reset')) resetData();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePanel();
+  if (e.key === 'Enter' && e.target.tagName === 'TR') e.target.click();
+});
+$('#s-filters').addEventListener('submit', e => e.preventDefault());
+/* Text boxes fire "change" on blur, which would rebuild the list under a pending click, so only selects and checkboxes react to "change". */
+const isPicker = el => el.matches('select, input[type="checkbox"]');
+$('#s-filters').addEventListener('input', () => { LIMIT.search = PAGE; renderSearch(); });
+$('#s-filters').addEventListener('change', e => { if (isPicker(e.target)) { LIMIT.search = PAGE; renderSearch(); } });
+$('[data-view="roles"]').addEventListener('input', () => { LIMIT.roles = PAGE; renderRoles(); });
+$('[data-view="roles"]').addEventListener('change', e => {
+  if (!isPicker(e.target)) return;
+  if (e.target.id === 'r-sector') fillTracks();
+  LIMIT.roles = PAGE; renderRoles();
+});
+$('[data-view="languages"]').addEventListener('input', () => { LIMIT.lang = PAGE; renderLangBody(); });
+$('[data-view="languages"]').addEventListener('change', e => { if (isPicker(e.target)) { LIMIT.lang = PAGE; renderLangBody(); } });
+$('#d-file').addEventListener('change', e => readFiles(e.target.files));
+const drop = $('#d-drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => readFiles(e.dataTransfer.files));
+window.addEventListener('hashchange', route);
+
+init();
+})();
+</script>
+</body>
+</html>
