@@ -9,6 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 /* Plan: a quiet, paper-white reference tool. One teal accent for actions, blue for TSC, violet for CCS, amber for changes.
    Layout: sticky header with tabs; each view is a full-width page; details open in a side panel. */
@@ -162,7 +164,29 @@ ol.levels li { margin-bottom: 8px; }
 #d-msg { min-height: 1.5em; font-size: 14px; color: var(--muted); margin-top: 10px; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-weight: 500; }
 
+/* Course builder */
+.courses-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; align-items: start; }
+.course-item { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; }
+.course-item:hover { background: var(--accent-soft); }
+.course-item[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.course-item .meta { display: block; font-size: 13px; color: var(--muted); }
+.module { margin-bottom: 14px; }
+.mhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mhead input.mtitle { flex: 1 1 280px; font-weight: 600; }
+.mhead label.check input { width: 84px; padding: 7px 9px; }
+.mstats { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.chip.pass { background: #dcf2e6; color: #17663a; }
+.chip.fail { background: var(--warn-soft); color: var(--warn); }
+.mskills { list-style: none; padding: 0; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.mskills li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.mskills li:last-child { border-bottom: 0; }
+.sugg-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.sugg-row:last-child { border-bottom: 0; }
+.checklist { list-style: none; padding: 0; margin: 10px 0; }
+.checklist li { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font: inherit; resize: vertical; }
 @media (max-width: 860px) {
+  .courses-layout { grid-template-columns: 1fr; }
   .split { grid-template-columns: 1fr; }
   .card.filters { position: static; }
   .two { grid-template-columns: 1fr; }
@@ -183,6 +207,7 @@ ol.levels li { margin-bottom: 8px; }
       <a href="#roles" data-nav="roles">Job roles</a>
       <a href="#sectors" data-nav="sectors">Sectors</a>
       <a href="#languages" data-nav="languages">Skill languages</a>
+      <a href="#courses" data-nav="courses">Course builder</a>
       <a href="#data" data-nav="data">Data</a>
     </nav>
   </div>
@@ -259,6 +284,20 @@ ol.levels li { margin-bottom: 8px; }
     <div class="more" id="l-more"></div>
   </section>
 
+  <!-- Course builder -->
+  <section data-view="courses" hidden aria-labelledby="h-courses">
+    <h2 id="h-courses">Course builder</h2>
+    <p class="lede">Upload a course syllabus or paste its text. The builder finds the Unique Skills in it, groups them into modules, and checks each module against the CASL share needed for Tier-2 SSG funding (50% by default). Drafts are kept in this browser.</p>
+    <div class="courses-layout">
+      <div class="card filters">
+        <button class="btn primary wide" type="button" data-cact="new-course">New course</button>
+        <div id="c-list"></div>
+      </div>
+      <div id="c-editor"></div>
+    </div>
+    <div id="c-report" style="margin-top:20px"></div>
+  </section>
+
   <!-- Data -->
   <section data-view="data" hidden aria-labelledby="h-data">
     <h2 id="h-data">Data and quarterly updates</h2>
@@ -319,7 +358,7 @@ let PENDING = {}, PENDING_FILES = {};
 const LIMIT = { search: PAGE, roles: PAGE, lang: PAGE };
 let lang = 'fw';
 let token = 0;
-const VIEWS = ['search', 'roles', 'sectors', 'languages', 'data'];
+const VIEWS = ['search', 'roles', 'sectors', 'languages', 'courses', 'data'];
 
 /* ---------- Helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -504,7 +543,7 @@ function show(view) {
   $$('[data-view]').forEach(s => { s.hidden = s.dataset.view !== view; });
   $$('nav.tabs a').forEach(a => { if (a.dataset.nav === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (!D.core) return;
-  ({ search: renderSearch, roles: renderRoles, sectors: renderSectors, languages: () => { renderLangTools(); renderLangBody(); }, data: renderData })[view]();
+  ({ search: renderSearch, roles: renderRoles, sectors: renderSectors, languages: () => { renderLangTools(); renderLangBody(); }, courses: renderCourses, data: renderData })[view]();
 }
 function rerender(key) {
   if (key === 'search') renderSearch();
@@ -956,6 +995,571 @@ async function resetData() {
   await init();
   setMsg('Back on the release data shipped with this page.');
 }
+
+/* ---------- Course builder ---------- */
+/* A course has a syllabus and modules. Each module lists Unique Skills, which is the list SSG uses for course tagging.
+   A module passes when at least the threshold share of its skills are CASL skills (50% by default). */
+let COURSES = { list: [], active: null };
+const UI = { sugg: null, arm: null };
+let CAND = null, CAND_X = null;
+const newId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+const cur = () => COURSES.list.find(c => c.id === COURSES.active) || null;
+const thresholdOf = c => Math.min(100, Math.max(1, Number(c.threshold) || 50));
+const newModule = i => ({ id: newId(), title: `Module ${i}`, hours: 8, outcomes: '', skills: [] });
+const newCourse = () => ({ id: newId(), title: 'Untitled course', code: '', threshold: 50, syllabus: { name: '', text: '' }, modules: [] });
+const normWords = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const firstSentence = d => { const t = (d || '').trim(); const m = t.match(/^(.+?[.!?])(\s|$)/); return (m ? m[1] : t).slice(0, 240); };
+const outcomeFor = title => `- ${firstSentence(X.uniByTitle[title] && X.uniByTitle[title].d) || 'Apply ' + title + ' in the workplace.'}`;
+const courseHours = c => c.modules.reduce((s, m) => s + (Number(m.hours) || 0), 0);
+const slugOf = s => (String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) || 'course';
+
+function uniInfo(title) {
+  const u = X.uniByTitle[title];
+  if (!u) return null;
+  return { t: u.t, d: u.d, casl: u.casl, em: u.em, codes: [...new Set((X.mapByUpd[title] || []).map(m => m.code))] };
+}
+function modMetrics(c, mod) {
+  const info = mod.skills.map(uniInfo).filter(Boolean);
+  const casl = info.filter(s => s.casl).length;
+  const pct = info.length ? casl / info.length : 0;
+  return { n: info.length, casl, pct, pass: info.length > 0 && pct * 100 >= thresholdOf(c) - 1e-9 };
+}
+
+let saveTimer = null;
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveCourses, 400); }
+async function saveCourses() {
+  try { await dbWrite({ courses: { list: COURSES.list, active: COURSES.active } }); } catch (e) { /* not stored in this browser; work continues in memory */ }
+}
+async function loadCourses() {
+  try {
+    const s = await dbGet('courses');
+    if (s && Array.isArray(s.list)) COURSES = { list: s.list, active: s.active ?? null };
+  } catch (e) { /* nothing stored yet */ }
+}
+
+/* Syllabus reading */
+async function docxText(file) {
+  const zip = await JSZip.loadAsync(file);
+  const entry = zip.file('word/document.xml');
+  if (!entry) throw new Error('this is not a readable Word document');
+  const xml = new DOMParser().parseFromString(await entry.async('string'), 'application/xml');
+  return Array.from(xml.getElementsByTagName('w:p'))
+    .map(p => Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent).join(''))
+    .join('\n');
+}
+async function pdfText(file) {
+  const lib = window.pdfjsLib;
+  if (!lib) throw new Error('the PDF reader did not load. Paste the text instead');
+  lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    pages.push(content.items.map(it => it.str + (it.hasEOL ? '\n' : ' ')).join(''));
+  }
+  return pages.join('\n');
+}
+async function readSyllabus(file) {
+  const c = cur();
+  if (!c || !file) return;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  try {
+    let text;
+    if (ext === 'docx') {
+      if (!window.JSZip) throw new Error('the Word reader did not load. Paste the text instead');
+      text = await docxText(file);
+    } else if (ext === 'pdf') {
+      text = await pdfText(file);
+    } else if (['txt', 'md', 'csv', 'json'].includes(ext)) {
+      text = await file.text();
+    } else {
+      throw new Error('this file type is not supported. Use .docx, .pdf, .txt, .md or .csv, or paste the text');
+    }
+    c.syllabus = { name: file.name, text };
+    UI.sugg = null;
+    saveSoon();
+    renderEditor();
+    $('#c-msg').textContent = `Loaded ${file.name} (${n(text.split(/\s+/).filter(Boolean).length)} words).`;
+  } catch (e) {
+    const m = $('#c-msg');
+    if (m) m.textContent = 'Could not read the file: ' + e.message + '.';
+  }
+}
+
+/* Skill matching: phrase search over Unique Skill titles and the Skills Framework titles that map to them */
+function candidates() {
+  if (CAND && CAND_X === X) return CAND;
+  const map = new Map();
+  const add = (phrase, title) => {
+    const w = normWords(phrase);
+    if (!w) return;
+    const key = ' ' + w + ' ';
+    if (!map.has(key)) map.set(key, { key, words: w.split(' ').length, titles: new Set() });
+    map.get(key).titles.add(title);
+  };
+  X.uni.forEach(u => add(u.t, u.t));
+  X.tsc.forEach(t => (X.mapByCode[t.code] || []).forEach(m => { if (m.upd.t) add(t.t, m.upd.t); }));
+  CAND = [...map.values()];
+  CAND_X = X;
+  return CAND;
+}
+function analyse(c) {
+  const msg = $('#c-msg');
+  const text = (c.syllabus.text || '').trim();
+  if (!text) { msg.textContent = 'Paste or upload the syllabus first.'; return; }
+  const pad = ' ' + normWords(text) + ' ';
+  const hits = new Map();
+  for (const cand of candidates()) {
+    if (!pad.includes(cand.key)) continue;
+    const cnt = pad.split(cand.key).length - 1;
+    for (const title of cand.titles) {
+      const h = hits.get(title) || { t: title, hits: 0, score: 0 };
+      h.hits += cnt;
+      h.score += cnt * cand.words;
+      hits.set(title, h);
+    }
+  }
+  UI.sugg = [...hits.values()]
+    .map(h => ({ ...h, casl: !!(X.uniByTitle[h.t] && X.uniByTitle[h.t].casl) }))
+    .sort((a, b) => b.score - a.score || byText(a.t, b.t))
+    .slice(0, 40);
+  renderSugg();
+  msg.textContent = UI.sugg.length ? `${n(UI.sugg.length)} skills found. Check each one before you use it.` : 'No Unique Skills were found in this text.';
+}
+function renderSugg() {
+  const el = $('#c-sugg');
+  if (!el) return;
+  if (!UI.sugg || !UI.sugg.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="stack" style="margin-top:12px">${UI.sugg.map(s => `<div class="sugg-row">
+      <span><strong>${esc(s.t)}</strong> ${s.casl ? '<span class="chip uni">CASL</span>' : '<span class="chip">Non-CASL</span>'} <span class="meta">found ${n(s.hits)}×</span></span>
+      <button class="btn" type="button" data-cact="add-skill" data-skill="${esc(s.t)}">Add to module</button></div>`).join('')}</div>`;
+}
+function renderHits() {
+  const el = $('#c-hits');
+  const q = normWords($('#c-skill-q') ? $('#c-skill-q').value : '');
+  if (!el) return;
+  if (!q) { el.innerHTML = ''; return; }
+  const tokens = q.split(' ');
+  const list = X.uni.filter(u => tokens.every(t => u._t.includes(t))).slice(0, 12);
+  el.innerHTML = list.length
+    ? `<div class="stack" style="margin-top:12px">${list.map(u => `<div class="sugg-row">
+        <span><strong>${esc(u.t)}</strong> ${u.casl ? '<span class="chip uni">CASL</span>' : '<span class="chip">Non-CASL</span>'}</span>
+        <button class="btn" type="button" data-cact="add-skill" data-skill="${esc(u.t)}">Add to module</button></div>`).join('')}</div>`
+    : '<p class="note" style="margin-top:10px">No Unique Skill matches that search.</p>';
+}
+
+/* Drafting modules: each module takes at least the CASL share it needs, then fills with non-CASL skills */
+function autoDraft(c) {
+  const msg = $('#c-msg');
+  if (!UI.sugg || !UI.sugg.length) { msg.textContent = 'Find skills in the syllabus first, then draft modules.'; return; }
+  const used = new Set(c.modules.flatMap(m => m.skills));
+  const pool = UI.sugg.filter(s => !used.has(s.t));
+  if (!pool.length) { msg.textContent = 'All suggested skills are already in modules.'; return; }
+  const casl = pool.filter(s => s.casl).map(s => s.t);
+  const other = pool.filter(s => !s.casl).map(s => s.t);
+  const SIZE = 4;
+  const need = Math.ceil(SIZE * thresholdOf(c) / 100 - 1e-9);
+  let made = 0;
+  while (casl.length || other.length) {
+    const take = [];
+    for (let i = 0; i < need && casl.length; i++) take.push(casl.shift());
+    while (take.length < SIZE && other.length) take.push(other.shift());
+    while (take.length < SIZE && casl.length) take.push(casl.shift());
+    const mod = newModule(c.modules.length + 1);
+    mod.skills = take;
+    mod.outcomes = take.map(outcomeFor).join('\n');
+    mod.title = `Module ${c.modules.length + 1}: ${take[0]}`.slice(0, 90);
+    c.modules.push(mod);
+    made++;
+  }
+  if (!c.title || c.title === 'Untitled course') c.title = `${(pool.find(s => s.casl) || pool[0]).t} course`;
+  saveSoon();
+  renderEditor();
+  $('#c-msg').textContent = `Drafted ${made} module${made === 1 ? '' : 's'}. Check each one against the threshold below.`;
+}
+
+/* Module editing */
+function addSkill(c, title) {
+  const note = $('#c-note');
+  if (!c.modules.length) c.modules.push(newModule(1));
+  const sel = $('#c-target');
+  const mod = c.modules.find(m => m.id === (sel && sel.value)) || c.modules[0];
+  if (mod.skills.includes(title)) { note.textContent = `“${title}” is already in ${mod.title}.`; return; }
+  mod.skills.push(title);
+  const line = outcomeFor(title);
+  if (!mod.outcomes.includes(line)) mod.outcomes = mod.outcomes.trim() ? mod.outcomes.trimEnd() + '\n' + line : line;
+  note.textContent = `Added to ${mod.title}.`;
+  saveSoon();
+  refreshModules();
+}
+function removeSkill(c, mid, title) {
+  const mod = c.modules.find(m => m.id === mid);
+  if (!mod) return;
+  const line = outcomeFor(title);
+  mod.skills = mod.skills.filter(x => x !== title);
+  mod.outcomes = mod.outcomes.split('\n').filter(l => l !== line).join('\n');
+  saveSoon();
+  refreshModules();
+}
+function statsHtml(c, m) {
+  const k = modMetrics(c, m), thr = thresholdOf(c);
+  const status = k.n === 0 ? '<span class="chip fail">No skills yet</span>'
+    : k.pass ? `<span class="chip pass">Meets ${thr}% CASL</span>`
+    : `<span class="chip fail">Below ${thr}% CASL</span>`;
+  return `<span class="chip">${n(k.n)} skill${k.n === 1 ? '' : 's'}</span>
+    <span class="chip">${n(k.casl)} CASL${k.n ? ` (${Math.round(k.pct * 100)}%)` : ''}</span>${status}
+    <span class="chip">${n(Number(m.hours) || 0)} hours</span>`;
+}
+function moduleHtml(c, m) {
+  return `<article class="card pad module">
+    <div class="mhead">
+      <input class="mtitle" type="text" aria-label="Module title" data-mfield="title" data-mid="${esc(m.id)}" value="${esc(m.title)}">
+      <label class="check">Hours <input class="mhours" type="number" min="1" data-mfield="hours" data-mid="${esc(m.id)}" value="${Number(m.hours) || 0}"></label>
+      <button class="btn" type="button" data-cact="del-module" data-mid="${esc(m.id)}">${UI.arm === 'mod:' + m.id ? 'Click again to remove' : 'Remove module'}</button>
+    </div>
+    <div class="mstats" data-stats="${esc(m.id)}">${statsHtml(c, m)}</div>
+    ${m.skills.length ? `<ul class="mskills">${m.skills.map(t => {
+      const u = uniInfo(t);
+      return `<li><span><strong>${esc(t)}</strong> ${u && u.casl ? '<span class="chip uni">CASL</span>' : '<span class="chip">Non-CASL</span>'}</span>
+        <button class="btn" type="button" data-cact="rm-skill" data-mid="${esc(m.id)}" data-skill="${esc(t)}">Remove</button></li>`;
+    }).join('')}</ul>` : '<p class="note" style="margin-bottom:12px">No skills yet. Add skills from the suggestions or the search above.</p>'}
+    <label class="lbl" for="o-${esc(m.id)}">Learning outcomes (one per line)</label>
+    <textarea id="o-${esc(m.id)}" rows="4" data-mfield="outcomes" data-mid="${esc(m.id)}">${esc(m.outcomes)}</textarea>
+  </article>`;
+}
+function renderModules() {
+  const c = cur();
+  if (!c) return;
+  const sel = $('#c-target');
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = c.modules.length
+      ? c.modules.map((m, i) => `<option value="${esc(m.id)}">${esc(m.title || 'Module ' + (i + 1))}</option>`).join('')
+      : '<option value="">A new Module 1 will be created</option>';
+    if (c.modules.some(m => m.id === prev)) sel.value = prev;
+  }
+  $('#c-modules').innerHTML = c.modules.length
+    ? c.modules.map(m => moduleHtml(c, m)).join('')
+    : '<p class="note">No modules yet. Draft them from the suggestions, or add an empty module.</p>';
+}
+function refreshStats() {
+  const c = cur();
+  if (!c) return;
+  c.modules.forEach(m => { const el = document.querySelector(`[data-stats="${m.id}"]`); if (el) el.innerHTML = statsHtml(c, m); });
+}
+function checkHtml(c) {
+  const mods = c.modules, thr = thresholdOf(c);
+  const k = mods.map(m => modMetrics(c, m));
+  const distinct = [...new Set(mods.flatMap(m => m.skills))].map(uniInfo).filter(Boolean);
+  const caslTotal = distinct.filter(s => s.casl).length;
+  const rows = [
+    ['The syllabus text is in the course', !!(c.syllabus.text || '').trim()],
+    ['The course has at least one module', mods.length > 0],
+    ['Every module has at least one skill', mods.length > 0 && k.every(x => x.n > 0)],
+    [`Every module meets the ${thr}% CASL share`, mods.length > 0 && k.every(x => x.pass)],
+    ['Every module has a title, hours and learning outcomes', mods.length > 0 && mods.every(m => m.title.trim() && Number(m.hours) > 0 && m.outcomes.trim())],
+  ];
+  const meets = rows.every(r => r[1]);
+  return `<div class="chips"><span class="chip ${meets ? 'pass' : 'fail'}">${meets ? 'Meets the CASL rule for Tier-2 tagging' : 'Does not meet the rule yet'}</span></div>
+    <ul class="checklist">${rows.map(([label, ok]) => `<li><span class="chip ${ok ? 'pass' : 'fail'}">${ok ? 'Yes' : 'No'}</span> ${esc(label)}</li>`).join('')}</ul>
+    <p class="note">${n(courseHours(c))} hours in total, ${n(distinct.length)} unique skills, ${n(caslTotal)} of them CASL${distinct.length ? ` (${Math.round(caslTotal / distinct.length * 100)}%)` : ''}. The share is checked per module, not for the course as a whole.</p>
+    <p class="note">This checks only the CASL share. Tier-2 funding also depends on other SSG and Training Partners Gateway requirements, which this tool does not check. Confirm the current criteria with SSG before you submit.</p>`;
+}
+function refreshChecks() {
+  const c = cur(), el = $('#c-check');
+  if (c && el) el.innerHTML = checkHtml(c);
+  renderReport();
+}
+function refreshModules() {
+  renderModules();
+  refreshStats();
+  refreshChecks();
+}
+
+/* Export */
+function outlineMd(c) {
+  const thr = thresholdOf(c);
+  const lines = [`# ${c.title || 'Untitled course'}`];
+  if (c.code) lines.push(`Course code: ${c.code}`);
+  lines.push('', `Total hours: ${courseHours(c)}. CASL share needed per module: ${thr}%.`, '');
+  c.modules.forEach((m, i) => {
+    const k = modMetrics(c, m);
+    lines.push(`## ${m.title || 'Module ' + (i + 1)} (${Number(m.hours) || 0} hours)`);
+    lines.push(`CASL: ${k.casl} of ${k.n} skills (${Math.round(k.pct * 100)}%). ${k.pass ? 'Meets' : 'Below'} the ${thr}% threshold.`, '');
+    lines.push('Skills addressed:');
+    m.skills.forEach(t => { const u = uniInfo(t); lines.push(`- ${t} (${u && u.casl ? 'CASL' : 'non-CASL'})`); });
+    lines.push('', 'Learning outcomes:', m.outcomes.trim() || '- (to be written)', '');
+  });
+  return lines.join('\n');
+}
+function blueprint(c) {
+  return {
+    course: c.title || 'Untitled course',
+    code: c.code || null,
+    casl_threshold_percent: thresholdOf(c),
+    total_hours: courseHours(c),
+    meets_rule: c.modules.length > 0 && c.modules.every(m => modMetrics(c, m).pass),
+    syllabus_file: c.syllabus.name || null,
+    modules: c.modules.map((m, i) => {
+      const k = modMetrics(c, m);
+      return {
+        order: i + 1, title: m.title, hours: Number(m.hours) || 0,
+        skill_count: k.n, casl_skills: k.casl, casl_share_percent: Math.round(k.pct * 100), meets_threshold: k.pass,
+        skills: m.skills.map(t => { const u = uniInfo(t); return { title: t, casl: !!(u && u.casl), skills_framework_codes: u ? u.codes : [] }; }),
+        learning_outcomes: m.outcomes.split('\n').map(s => s.replace(/^-\s*/, '').trim()).filter(Boolean),
+      };
+    }),
+    note: 'Checks the CASL share per module only. Other SSG and Training Partners Gateway requirements are not checked.',
+    generated: new Date().toISOString(),
+  };
+}
+const getDownloads = async () => {
+  try { return window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { return null; }
+};
+async function exportFile(c, kind) {
+  const msg = $('#c-export-msg');
+  const base = slugOf(c.title);
+  const [filename, data] = kind === 'md'
+    ? [base + '-outline.md', outlineMd(c)]
+    : [base + '-blueprint.json', JSON.stringify(blueprint(c), null, 2)];
+  const d = await getDownloads();
+  if (!d) { msg.textContent = 'Saving files is not available in this view. Use Copy outline instead.'; return; }
+  try {
+    await d.save({ filename, data });
+    msg.textContent = `Saved ${filename}.`;
+  } catch (e) {
+    const code = e && e.code;
+    msg.textContent = code === 'declined' ? 'Save cancelled.'
+      : code === 'rate_limited' ? 'Wait a moment, then try again.'
+      : `Could not save the file (${(e && e.message) || code || 'unknown error'}).`;
+  }
+}
+async function copyOutline(c) {
+  const msg = $('#c-export-msg');
+  try { await navigator.clipboard.writeText(outlineMd(c)); msg.textContent = 'Outline copied.'; }
+  catch (e) { msg.textContent = 'Copy was blocked in this view. Use Save outline instead.'; }
+}
+
+/* Report across all courses */
+function courseSummary(c) {
+  const k = c.modules.map(m => modMetrics(c, m));
+  const passing = k.filter(x => x.pass).length;
+  const skills = [...new Set(c.modules.flatMap(m => m.skills))].map(uniInfo).filter(Boolean);
+  const casl = skills.filter(s => s.casl).length;
+  return {
+    id: c.id,
+    title: c.title || 'Untitled course',
+    code: c.code || '',
+    threshold: thresholdOf(c),
+    modules: c.modules.length,
+    passing,
+    hours: courseHours(c),
+    skills: skills.length,
+    casl,
+    caslPct: skills.length ? Math.round(casl / skills.length * 100) : 0,
+    meets: c.modules.length > 0 && passing === c.modules.length && !!(c.syllabus.text || '').trim(),
+  };
+}
+function renderReport() {
+  const el = $('#c-report');
+  if (!el) return;
+  if (!COURSES.list.length) { el.innerHTML = ''; return; }
+  const rows = COURSES.list.map(courseSummary);
+  const met = rows.filter(r => r.meets).length;
+  const coverage = new Map();
+  COURSES.list.forEach(c => {
+    [...new Set(c.modules.flatMap(m => m.skills))].forEach(t => {
+      const u = uniInfo(t);
+      if (!coverage.has(t)) coverage.set(t, { t, casl: !!(u && u.casl), courses: 0 });
+      coverage.get(t).courses++;
+    });
+  });
+  const shared = [...coverage.values()].filter(s => s.courses > 1).sort((a, b) => b.courses - a.courses || byText(a.t, b.t)).slice(0, 15);
+  el.innerHTML = `<div class="card pad">
+    <h3 style="margin-top:0">Report across all courses</h3>
+    <div class="chips"><span class="chip ${met === rows.length ? 'pass' : 'fail'}">${n(met)} of ${n(rows.length)} courses meet the rule</span>
+      <span class="chip">${n(rows.reduce((s, r) => s + r.hours, 0))} hours in total</span>
+      <span class="chip">${n(coverage.size)} unique skills</span></div>
+    <div class="scroll"><table class="grid">
+      <thead><tr><th scope="col">Course</th><th scope="col">Code</th><th scope="col">Modules meeting threshold</th><th scope="col">Hours</th><th scope="col">Unique skills</th><th scope="col">CASL share</th><th scope="col">Status</th></tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td><button class="linkbtn" type="button" data-cact="open-course" data-cid="${esc(r.id)}">${esc(r.title)}</button></td>
+        <td class="mono">${esc(r.code || '–')}</td>
+        <td>${n(r.passing)} of ${n(r.modules)} (${r.threshold}% needed)</td>
+        <td>${n(r.hours)}</td><td>${n(r.skills)}</td><td>${r.caslPct}%</td>
+        <td><span class="chip ${r.meets ? 'pass' : 'fail'}">${r.meets ? 'Meets rule' : 'Not yet'}</span></td></tr>`).join('')}</tbody>
+    </table></div>
+    ${shared.length ? `<h4>Skills used in more than one course</h4><div class="stack">${shared.map(s => `<div class="sugg-row"><span><strong>${esc(s.t)}</strong> ${s.casl ? '<span class="chip uni">CASL</span>' : '<span class="chip">Non-CASL</span>'}</span><span class="meta">${n(s.courses)} courses</span></div>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:14px"><button class="btn" type="button" data-cact="export-report">Save report (.csv)</button><span class="note" id="c-report-msg" role="status"></span></div>
+  </div>`;
+}
+function reportCsv() {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['Course', 'Code', 'CASL threshold (%)', 'Modules', 'Modules meeting threshold', 'Hours', 'Unique skills', 'CASL skills', 'CASL share (%)', 'Meets rule'];
+  const lines = [head.map(q).join(',')];
+  COURSES.list.map(courseSummary).forEach(r => lines.push([r.title, r.code, r.threshold, r.modules, r.passing, r.hours, r.skills, r.casl, r.caslPct, r.meets ? 'Yes' : 'No'].map(q).join(',')));
+  return lines.join('\n');
+}
+async function exportReport() {
+  const msg = $('#c-report-msg');
+  const d = await getDownloads();
+  if (!d) { msg.textContent = 'Saving files is not available in this view.'; return; }
+  try {
+    await d.save({ filename: 'course-report.csv', data: reportCsv() });
+    msg.textContent = 'Saved course-report.csv.';
+  } catch (e) {
+    msg.textContent = e && e.code === 'declined' ? 'Save cancelled.' : `Could not save the file (${(e && e.message) || 'unknown error'}).`;
+  }
+}
+
+/* Screens */
+function renderCourses() {
+  renderCourseList();
+  renderEditor();
+  renderReport();
+}
+function renderCourseList() {
+  $('#c-list').innerHTML = COURSES.list.length
+    ? COURSES.list.map(c => `<button class="course-item" type="button" data-cact="open-course" data-cid="${esc(c.id)}" aria-current="${c.id === COURSES.active}">
+        <strong>${esc(c.title || 'Untitled course')}</strong>
+        <span class="meta">${n(c.modules.length)} modules · ${n(courseHours(c))} hours</span></button>`).join('')
+    : '<p class="note" style="padding:10px 12px">No courses yet.</p>';
+}
+function renderEditor() {
+  const c = cur(), el = $('#c-editor');
+  if (!c) {
+    el.innerHTML = '<div class="card pad"><p>Create a course to start. A course has a syllabus, modules, and the Unique Skills each module addresses.</p></div>';
+    return;
+  }
+  const armedCourse = UI.arm === 'course';
+  el.innerHTML = `
+    <div class="card pad">
+      <h3 style="margin-top:0">Course details</h3>
+      <label class="lbl" for="c-title">Course title</label>
+      <input id="c-title" type="text" data-cfield="title" value="${esc(c.title)}">
+      <div class="toolbar" style="margin-top:4px">
+        <div style="flex:1 1 200px"><label class="lbl" for="c-code">Course code (optional)</label><input id="c-code" type="text" data-cfield="code" value="${esc(c.code)}"></div>
+        <div style="flex:0 1 220px"><label class="lbl" for="c-thr">CASL share needed per module (%)</label><input id="c-thr" type="number" min="1" max="100" data-cfield="threshold" value="${thresholdOf(c)}"></div>
+      </div>
+      <button class="btn" type="button" data-cact="del-course" data-cid="${esc(c.id)}">${armedCourse ? 'Click again to delete this course' : 'Delete course'}</button>
+    </div>
+    <div class="card pad">
+      <h3 style="margin-top:0">1. Syllabus</h3>
+      <div class="drop" id="c-drop">
+        <p>Drop a .docx, .pdf, .txt, .md or .csv file here, or</p>
+        <button class="btn" type="button" data-cact="pick-file">Choose file</button>
+        <input id="c-file" type="file" accept=".docx,.pdf,.txt,.md,.csv,.json" hidden>
+      </div>
+      <p class="note" style="margin-top:8px">Scanned PDFs have no text to read. Paste the text below if the file is an image.</p>
+      <label class="lbl" for="c-text">Syllabus text${c.syllabus.name ? ` (from ${esc(c.syllabus.name)})` : ''}</label>
+      <textarea id="c-text" rows="8" data-cfield="syllabus">${esc(c.syllabus.text)}</textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" type="button" data-cact="analyse">Find skills in syllabus</button>
+        <span class="note" id="c-msg" role="status"></span>
+      </div>
+      <div id="c-sugg"></div>
+    </div>
+    <div class="card pad">
+      <h3 style="margin-top:0">2. Modules</h3>
+      <div class="row">
+        <button class="btn primary" type="button" data-cact="auto">Draft modules from suggestions</button>
+        <button class="btn" type="button" data-cact="add-module">Add empty module</button>
+      </div>
+      <label class="lbl" for="c-skill-q">Add a Unique Skill by title</label>
+      <div class="toolbar"><input id="c-skill-q" type="search" placeholder="e.g. data analytics" autocomplete="off"><select id="c-target" aria-label="Add to module"></select></div>
+      <p class="note" id="c-note" role="status"></p>
+      <div id="c-hits"></div>
+      <div id="c-modules" style="margin-top:14px"></div>
+    </div>
+    <div class="card pad">
+      <h3 style="margin-top:0">3. Check and export</h3>
+      <div id="c-check"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" type="button" data-cact="export-md">Save outline (.md)</button>
+        <button class="btn" type="button" data-cact="export-json">Save blueprint (.json)</button>
+        <button class="btn" type="button" data-cact="copy-outline">Copy outline</button>
+      </div>
+      <p class="note" id="c-export-msg" role="status"></p>
+    </div>`;
+  renderSugg();
+  renderModules();
+  refreshStats();
+  refreshChecks();
+  renderHits();
+}
+
+/* Events for the course builder */
+const cv = $('[data-view="courses"]');
+cv.addEventListener('click', e => {
+  const b = e.target.closest('[data-cact]');
+  if (!b) return;
+  const a = b.dataset.cact;
+  const c = cur();
+  if (a === 'new-course') {
+    const nc = newCourse();
+    COURSES.list.push(nc); COURSES.active = nc.id; UI.sugg = null; UI.arm = null;
+    saveSoon(); return renderCourses();
+  }
+  if (a === 'open-course') {
+    COURSES.active = b.dataset.cid; UI.sugg = null; UI.arm = null;
+    saveSoon(); return renderCourses();
+  }
+  if (a === 'del-course') {
+    if (!c) return;
+    if (UI.arm !== 'course') { UI.arm = 'course'; b.textContent = 'Click again to delete this course'; return; }
+    COURSES.list = COURSES.list.filter(x => x.id !== c.id);
+    COURSES.active = COURSES.list[0] ? COURSES.list[0].id : null;
+    UI.arm = null; UI.sugg = null;
+    saveSoon(); return renderCourses();
+  }
+  if (!c) return;
+  if (a === 'pick-file') return $('#c-file').click();
+  if (a === 'analyse') return analyse(c);
+  if (a === 'auto') return autoDraft(c);
+  if (a === 'add-module') { c.modules.push(newModule(c.modules.length + 1)); saveSoon(); return refreshModules(); }
+  if (a === 'del-module') {
+    const key = 'mod:' + b.dataset.mid;
+    if (UI.arm !== key) { UI.arm = key; b.textContent = 'Click again to remove'; return; }
+    c.modules = c.modules.filter(m => m.id !== b.dataset.mid);
+    UI.arm = null; saveSoon(); return refreshModules();
+  }
+  if (a === 'add-skill') return addSkill(c, b.dataset.skill);
+  if (a === 'rm-skill') return removeSkill(c, b.dataset.mid, b.dataset.skill);
+  if (a === 'export-md') return exportFile(c, 'md');
+  if (a === 'export-json') return exportFile(c, 'json');
+  if (a === 'copy-outline') return copyOutline(c);
+  if (a === 'export-report') return exportReport();
+});
+cv.addEventListener('input', e => {
+  const t = e.target, c = cur();
+  if (t.id === 'c-skill-q') return renderHits();
+  if (!c) return;
+  if (t.dataset.cfield) {
+    const f = t.dataset.cfield;
+    if (f === 'syllabus') { c.syllabus.text = t.value; saveSoon(); return; }
+    if (f === 'threshold') { c.threshold = thresholdOf({ threshold: t.value }); refreshStats(); refreshChecks(); saveSoon(); return; }
+    c[f] = t.value;
+    if (f === 'title') renderCourseList();
+    refreshChecks(); saveSoon();
+    return;
+  }
+  if (t.dataset.mfield) {
+    const m = c.modules.find(x => x.id === t.dataset.mid);
+    if (!m) return;
+    m[t.dataset.mfield] = t.dataset.mfield === 'hours' ? (Number(t.value) || 0) : t.value;
+    refreshStats(); refreshChecks(); saveSoon();
+  }
+});
+cv.addEventListener('change', e => { if (e.target.id === 'c-file') readSyllabus(e.target.files[0]); });
+cv.addEventListener('dragover', e => { if (e.target.closest('#c-drop')) e.preventDefault(); });
+cv.addEventListener('drop', e => {
+  if (!e.target.closest('#c-drop')) return;
+  e.preventDefault();
+  readSyllabus(e.dataTransfer.files[0]);
+});
+loadCourses().then(() => { if (!$('[data-view="courses"]').hidden) renderCourses(); });
+window.addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); saveCourses(); } });
 
 /* ---------- Events ---------- */
 document.addEventListener('click', e => {
